@@ -10,6 +10,7 @@ valid when they ran.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import date
 
@@ -36,7 +37,12 @@ def price_for(model: str, on: date) -> Price | None:
     entries = PRICES.get(model)
     if entries is None and "/" not in model:
         # Gemini reports versioned names (gemini-2.5-flash-001); fall back to the family name.
-        entries = next((v for k, v in PRICES.items() if model.startswith(k)), None)
+        # Only a numeric version suffix counts ("-001", "-0520"); "gemini-2.5-flash-lite" is a
+        # different, cheaper model and must not be billed as "gemini-2.5-flash".
+        entries = next(
+            (v for k, v in PRICES.items() if re.fullmatch(re.escape(k) + r"-\d+(?:-\d+)*", model)),
+            None,
+        )
     if not entries:
         return None
     valid = [p for p in entries if p.since <= on]

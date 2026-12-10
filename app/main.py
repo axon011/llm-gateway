@@ -18,7 +18,7 @@ from fastapi.responses import StreamingResponse
 
 from .config import settings
 from .pricing import cost_usd
-from .providers import Completion, FakeProvider, GeminiProvider, GroqProvider, Provider
+from .providers import Completion, FakeProvider, GeminiProvider, GroqProvider, Provider, ProviderError
 from .schemas import ChatRequest, ChatResponse, Usage
 from .tracing import LangfuseTracer, NoopTracer, Tracer
 from .usage import UsageStore
@@ -113,6 +113,8 @@ async def chat(req: ChatRequest) -> ChatResponse:
             completion = await provider.complete(req.messages, req)
         except httpx.HTTPError as e:
             raise _provider_error(provider, e) from e
+        except ProviderError as e:
+            raise HTTPException(status_code=502, detail=f"provider {provider.name}: {e}") from e
         usage = await _finish(req, provider, trace, completion)
         return ChatResponse(
             text=completion.text,
@@ -147,6 +149,8 @@ async def chat_stream(req: ChatRequest) -> StreamingResponse:
             except httpx.HTTPError as e:
                 err = _provider_error(provider, e)
                 yield _sse("error", {"status": err.status_code, "detail": err.detail})
+            except ProviderError as e:
+                yield _sse("error", {"status": 502, "detail": f"provider {provider.name}: {e}"})
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={"cache-control": "no-cache"})
 
