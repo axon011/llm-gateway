@@ -96,3 +96,9 @@ async def test_groq_stream_raises_on_a_long_429():
     )
     with pytest.raises(httpx.HTTPStatusError):
         await _collect(p)
+
+
+def test_flash_lite_is_not_billed_as_flash():
+    assert price_for("gemini-2.5-flash-lite", TODAY) is None
+    assert price_for("gemini-2.5-flash-lite-001", TODAY) is None
+    assert price_for("gemini-2.5-flash-001", TODAY) is not None

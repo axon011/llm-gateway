@@ -1,12 +1,12 @@
 # llm-gateway
 
 An async FastAPI service that sits between an application and its LLM providers and traces every call
-to a self-hosted Langfuse. Built to put real tracing, cost tracking, guardrails, prompt A/B tests and an
-LLM judge in front of one live app (a German tutor) instead of a demo.
+to a self-hosted Langfuse. Today it does tracing, per-call cost tracking, SSE streaming, bearer auth,
+request limits and a SQLite usage ledger. Guardrails, prompt A/B tests and an LLM judge are not built;
+they are on the Roadmap below.
 
-Status (2026-10-28): working and in use. Tracing and per-call cost are done, plus SSE streaming,
-bearer auth, request limits and a SQLite usage ledger. 21 tests, CI on every push. The live German
-tutor app calls it. Next on the roadmap: per-user budgets, guardrails, prompt A/B, LLM judge.
+Status: working. 24 tests, CI on every push. Not built yet: per-user budgets, guardrails, prompt A/B,
+LLM judge.
 
 Tracing: `/health`, `POST /v1/chat` with Groq and Gemini providers, one Langfuse trace per call
 (root span + generation) carrying the provider's own token counts, session, user and route tags.
@@ -23,17 +23,17 @@ costs on the paid tier.
 |---|---|
 | `POST /v1/chat` | One completion, JSON. `model`, `temperature`, `reasoning_effort` per request |
 | `POST /v1/chat/stream` | SSE: `delta` events, then one `done` with usage + cost (or `error`) |
-| `GET /v1/usage?days=7` | Calls, tokens, cost, cost per call and per session, by day/route/model |
+| `GET /v1/usage?days=7` | Calls, tokens, cost, average cost per call and per session (one distinct-session count, no per-session rows), by day/route/model |
 
 Set `GATEWAY_API_KEY` before exposing it beyond localhost: every `/v1` call then needs
-`Authorization: Bearer <key>` (`/health` stays open). The German tutor uses it with
-`LLM_PROVIDER=gateway` and `GATEWAY_URL` (its `lib/llm/gateway.ts`).
+`Authorization: Bearer <key>` (`/health` stays open). Any HTTP client can call it. The public
+german-tutor repo does not have a gateway provider yet; wiring it is on the Roadmap.
 
 ## How a call flows
 
 ```mermaid
 flowchart LR
-    T[German tutor app] -->|POST /v1/chat or /v1/chat/stream, bearer key| G[llm-gateway<br/>FastAPI]
+    T[Client app] -->|POST /v1/chat or /v1/chat/stream, bearer key| G[llm-gateway<br/>FastAPI]
     G -->|size limits, model allow-list| P{LLM_PROVIDER}
     P --> Groq[Groq API]
     P --> Gem[Gemini API]
@@ -49,8 +49,8 @@ flowchart LR
 
 ```bash
 cp .env.example .env            # add GROQ_API_KEY (or GEMINI_API_KEY + LLM_PROVIDER=gemini)
-# generate LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY (any pk-lf-... / sk-lf-... strings) and put the
-# same values in LANGFUSE_INIT_PROJECT_PUBLIC_KEY / _SECRET_KEY plus an INIT user email + password:
+# fill the LANGFUSE_* block in .env: choose any pk-lf-... / sk-lf-... strings for the keys and use the
+# same values in LANGFUSE_INIT_PROJECT_PUBLIC_KEY / _SECRET_KEY, plus an INIT user email + password:
 # Langfuse creates org, project, keys and login on first start.
 docker compose up -d            # Langfuse (web, worker, postgres, clickhouse, redis, minio) + gateway
 curl -s localhost:8080/health   # {"status":"ok","provider":"groq","tracing":true}
@@ -98,4 +98,4 @@ pytest -q                        # fake provider, tracing off, no network
 4. A/B prompt variants from Langfuse prompt management, sticky split, report with confidence intervals
 5. LLM-as-judge on a sample of live turns, rubric scores written back, kappa against hand labels
 6. CI regression gate on a 50-case dataset
-7. Wire the tutor (`lib/llm` http provider), then the multi-agent pipeline
+7. Wire a client app to the gateway (the german-tutor repo needs a gateway provider first), then the multi-agent pipeline

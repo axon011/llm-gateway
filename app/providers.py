@@ -22,6 +22,10 @@ from .schemas import GenerationOptions, Message
 MAX_RETRY_AFTER_S = 10.0
 
 
+class ProviderError(Exception):
+    """The provider answered, but not with a usable completion (e.g. a safety block, no candidates)."""
+
+
 @dataclass(frozen=True)
 class Completion:
     text: str
@@ -91,10 +95,12 @@ class GeminiProvider:
         )
         resp.raise_for_status()
         data = resp.json()
-        text = "".join(
-            part.get("text", "")
-            for part in data["candidates"][0]["content"].get("parts", [])
-        )
+        candidates = data.get("candidates") or []
+        if not candidates:
+            # Safety blocks and empty answers come back as 200 with no candidates.
+            reason = (data.get("promptFeedback") or {}).get("blockReason", "no candidates")
+            raise ProviderError(f"gemini returned no candidates ({reason})")
+        text = "".join(part.get("text", "") for part in (candidates[0].get("content") or {}).get("parts", []))
         usage = data.get("usageMetadata", {})
         return Completion(
             text=text,
